@@ -208,7 +208,7 @@ class MainActivity : Activity() {
         return r
     }
 
-    private fun btn(text: String, primary: Boolean = false, onClick: () -> Unit): Button =
+    private fun btn(text: String, primary: Boolean = false, onClick: () -> Unit = {}): Button =
         Button(this).apply {
             this.text = text; textSize = 14f; isAllCaps = false
             typeface = Typeface.create("sans", Typeface.NORMAL)
