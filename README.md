@@ -24,3 +24,12 @@ Aplikasi Android multi akun Muse buatan sendiri, clean-room, bukan aplikasi resm
 ## Build
 
 APK dibangun GitHub Actions dari workflow `.github/workflows/build.yml`, bukan di mesin lokal. Package `id.dandie.museku`, versi 1.0.0.
+
+## Versi 1.0.1
+
+- Bar atas tidak lagi menembus status bar, bar bawah aman dari navigation bar.
+- Logo MuseKu sendiri, ikon semua densitas dan adaptive icon.
+- Halaman Akun, Monitor, Sesi, Pengaturan, Talk, Broadcast, Stok.
+- Tab hangat, dock ganti slot, reset sesi per slot, tema Kertas/Gelap/Moss.
+- Pusat pemberitahuan, diagnostik aman, log unduhan, notifikasi, kunci PIN.
+- Template broadcast dan pencarian stok konten/skill.

@@ -32,6 +32,10 @@ import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import android.widget.ImageView
 import androidx.webkit.ProfileStore
 import androidx.webkit.ProxyConfig
 import androidx.webkit.ProxyController
@@ -48,13 +52,13 @@ import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
 
-    private val ink = Color.parseColor("#17130B")
-    private val paper = Color.parseColor("#F3EFE6")
-    private val cardBg = Color.parseColor("#FFFDF8")
-    private val accent = Color.parseColor("#FF4D00")
-    private val moss = Color.parseColor("#3F6212")
-    private val muted = Color.parseColor("#6B6252")
-    private val lineCol = Color.parseColor("#DDD3BE")
+    private var ink = Color.parseColor("#17130B")
+    private var paper = Color.parseColor("#F3EFE6")
+    private var cardBg = Color.parseColor("#FFFDF8")
+    private var accent = Color.parseColor("#FF4D00")
+    private var moss = Color.parseColor("#3F6212")
+    private var muted = Color.parseColor("#6B6252")
+    private var lineCol = Color.parseColor("#DDD3BE")
 
     private lateinit var root: FrameLayout
     private lateinit var content: FrameLayout
@@ -67,6 +71,8 @@ class MainActivity : Activity() {
     private val selectedBroadcast = mutableSetOf<String>()
     private var talkRoomId: String? = null
     private var stokMode = "konten"
+    private var akunMode = "akun"
+    private var stokQuery = ""
 
     // ---------- storage ----------
     private val prefs by lazy { getSharedPreferences("museku", MODE_PRIVATE) }
@@ -97,6 +103,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        applyThemeColors()
         if (slots().length() == 0) {
             val a = JSONArray()
             a.put(JSONObject().put("id", newId()).put("name", "Akun 1").put("color", "#FF4D00")
@@ -120,18 +127,60 @@ class MainActivity : Activity() {
         }
         col.addView(navBar, LinearLayout.LayoutParams(-1, -2))
         root.addView(col, FrameLayout.LayoutParams(-1, -1))
+        // Perbaikan nembus status bar: konten mulai di bawah status bar dan di atas navigation bar
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
         setContentView(root)
+        ViewCompat.requestApplyInsets(root)
         buildNav()
         showTab("akun")
         startKeepAlive()
+        askPinIfSet()
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    private fun applyThemeColors() {
+        when (setting("theme", "kertas")) {
+            "gelap" -> { ink = Color.parseColor("#F3EFE6"); paper = Color.parseColor("#17130B")
+                cardBg = Color.parseColor("#241E14"); muted = Color.parseColor("#B8AE99")
+                lineCol = Color.parseColor("#3A3222") }
+            "moss" -> { paper = Color.parseColor("#EDF2E2"); cardBg = Color.parseColor("#FBFDF6")
+                accent = Color.parseColor("#3F6212") }
+        }
+    }
+
+    private fun askPinIfSet() {
+        val pin = setting("pin")
+        if (pin.isBlank()) return
+        val e = input("PIN MuseKu").apply { inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD }
+        val wrap = LinearLayout(this).apply { setPadding(dp(20), dp(10), dp(20), 0); addView(e, LinearLayout.LayoutParams(-1, -2)) }
+        val dlg = AlertDialog.Builder(this).setTitle(t("Kunci PIN MuseKu", "MuseKu PIN lock")).setView(wrap)
+            .setCancelable(false)
+            .setPositiveButton(t("Buka", "Unlock"), null).create()
+        dlg.setOnShowListener {
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                if (e.text.toString() == pin) dlg.dismiss()
+                else toast(t("PIN salah", "Wrong PIN"))
+            }
+        }
+        dlg.show()
+    }
+
+    private fun logoView(size: Int = 44): ImageView = ImageView(this).apply {
+        setImageResource(R.mipmap.ic_launcher)
+        layoutParams = LinearLayout.LayoutParams(dp(size), dp(size)).apply { rightMargin = dp(12) }
+    }
 
     private fun buildNav() {
         navBar.removeAllViews()
         val items = listOf(
             "akun" to t("Akun", "Accounts"),
+            "monitor" to "Monitor",
             "talk" to "Talk",
             "broadcast" to "Broadcast",
             "stok" to t("Stok", "Library"),
@@ -140,7 +189,7 @@ class MainActivity : Activity() {
         for ((key, label) in items) {
             val b = Button(this).apply {
                 text = label
-                textSize = 13f
+                textSize = 12f
                 isAllCaps = false
                 typeface = Typeface.create("sans", if (tab == key) Typeface.BOLD else Typeface.NORMAL)
                 setTextColor(if (tab == key) accent else muted)
@@ -165,6 +214,7 @@ class MainActivity : Activity() {
         content.addView(scroll, FrameLayout.LayoutParams(-1, -1))
         when (key) {
             "akun" -> screenAkun(col)
+            "monitor" -> screenMonitor(col)
             "talk" -> screenTalk(col)
             "broadcast" -> screenBroadcast(col)
             "stok" -> screenStok(col)
@@ -259,9 +309,19 @@ class MainActivity : Activity() {
 
     // ---------- Akun ----------
     private fun screenAkun(col: LinearLayout) {
-        header(col, "MuseKu", t(
-            "Semua akun Muse kamu dalam satu aplikasi. Login dilakukan sendiri di tiap slot, sesi tiap slot terpisah.",
-            "All your Muse accounts in one app. You log in yourself in each slot, sessions stay separate."))
+        val head = row(col)
+        head.addView(logoView(48))
+        val ht = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        ht.addView(tv("MuseKu", 26f, ink, true))
+        ht.addView(tv(t("Semua akun Muse kamu dalam satu aplikasi. Login dilakukan sendiri di tiap slot, sesi tiap slot terpisah.",
+            "All your Muse accounts in one app. You log in yourself in each slot, sessions stay separate."), 13f, muted))
+        head.addView(ht, LinearLayout.LayoutParams(0, -2, 1f))
+        val seg = row(col).apply { setPadding(0, dp(14), 0, dp(12)) }
+        seg.addView(btn(t("Slot Akun", "Account Slots"), akunMode == "akun") { akunMode = "akun"; showTab("akun") },
+            LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(8) })
+        seg.addView(btn(t("Sesi", "Sessions"), akunMode == "sesi") { akunMode = "sesi"; showTab("akun") },
+            LinearLayout.LayoutParams(0, -2, 1f))
+        if (akunMode == "sesi") { screenSesi(col); return }
         val multi = WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)
         if (!multi) {
             val c = card(col)
@@ -306,6 +366,90 @@ class MainActivity : Activity() {
         info.addView(tv(t(
             "1. Buka slot, login akun Muse kamu di halaman muse.ai.\n2. Kembali, tambah slot berikutnya, login akun lain.\n3. Broadcast, Talk, stok konten, dan skill ada di tab bawah.",
             "1. Open a slot and log in to your Muse account on muse.ai.\n2. Go back, add the next slot, log in with another account.\n3. Broadcast, Talk, content and skills are in the bottom tabs."), 14f, muted))
+    }
+
+    private fun screenMonitor(col: LinearLayout) {
+        header(col, "Monitor", t(
+            "Pantau pemakaian dan tanda akun sedang bekerja. Angka hanya ditampilkan bila benar terbaca dari halaman akun.",
+            "Monitor usage and working signs. Numbers are shown only when actually read from the account page."))
+        col.addView(btn(t("Segarkan semua slot yang terbuka", "Refresh all open slots"), true) {
+            val a = slots(); var n = 0
+            for (i in 0 until a.length()) {
+                val sl = a.getJSONObject(i)
+                if (webViews[sl.optString("id")]?.url != null) { monitorSlot(sl, false); n++ }
+            }
+            toast(if (n == 0) t("Belum ada slot terbuka, buka slot dulu", "No open slots yet, open a slot first")
+                else t("Memantau ", "Monitoring ") + n + t(" slot, tunggu sebentar lalu buka Monitor lagi", " slots, wait a moment then reopen Monitor"))
+        }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+        val arr = slots()
+        for (i in 0 until arr.length()) {
+            val sl = arr.getJSONObject(i)
+            val c = card(col)
+            val r = row(c)
+            r.addView(avatar(sl.optString("name"), sl.optString("color", "#FF4D00")))
+            val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            texts.addView(tv(sl.optString("name"), 16f, ink, true))
+            texts.addView(tv(sl.optString("status", "-"), 13f, muted))
+            texts.addView(tv(if (webViews[sl.optString("id")]?.url != null)
+                t("Tab hangat, siap dibuka", "Warm tab, ready to open")
+                else t("Belum dibuka di sesi aplikasi ini", "Not opened in this app session"), 12f, moss))
+            r.addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
+            val act = row(c).apply { setPadding(0, dp(10), 0, 0) }
+            act.addView(btn(t("Buka", "Open"), true) { openSlot(sl) },
+                LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(8) })
+            act.addView(btn(t("Cek pemakaian", "Check usage")) { monitorSlot(sl, true) },
+                LinearLayout.LayoutParams(0, -2, 1f))
+        }
+    }
+
+    private fun screenSesi(col: LinearLayout) {
+        val info = card(col)
+        info.addView(tv(t("Tab hangat dan cookie login", "Warm tabs and login cookies"), 15f, ink, true))
+        info.addView(tv(t(
+            "Slot yang sudah dibuka tetap hangat di memori selama aplikasi berjalan. Reset sesi menghapus login dan data situs slot itu saja, slot lain tidak ikut.",
+            "Opened slots stay warm in memory while the app runs. Resetting a session removes only that slot login and site data."), 13f, muted))
+        val keep = Switch(this).apply {
+            text = t("Jaga slot tetap hidup saat aplikasi terbuka", "Keep slots alive while the app is open")
+            textSize = 14f; setTextColor(ink)
+            isChecked = setting("keepalive", "1") == "1"
+            setOnCheckedChangeListener { _, v -> setSetting("keepalive", if (v) "1" else "0") }
+        }
+        info.addView(keep.apply { setPadding(0, dp(10), 0, 0) })
+        val arr = slots()
+        for (i in 0 until arr.length()) {
+            val sl = arr.getJSONObject(i)
+            val c = card(col)
+            val r = row(c)
+            r.addView(avatar(sl.optString("name"), sl.optString("color", "#FF4D00")))
+            val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            texts.addView(tv(sl.optString("name"), 16f, ink, true))
+            texts.addView(tv(sl.optString("status", "-"), 13f, muted))
+            if (sl.optString("lastUrl").isNotBlank()) texts.addView(tv(sl.optString("lastUrl"), 11f, muted))
+            r.addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
+            val act = row(c).apply { setPadding(0, dp(10), 0, 0) }
+            act.addView(btn(t("Buka", "Open"), true) { openSlot(sl) },
+                LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(8) })
+            act.addView(btn(t("Tutup tab", "Close tab")) {
+                webViews.remove(sl.optString("id"))?.destroy()
+                updateSlot(sl.optString("id")) { it.put("status", t("Tab ditutup, login tetap tersimpan", "Tab closed, login kept")) }
+                showTab("akun")
+            }, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(8) })
+            act.addView(btn(t("Reset sesi", "Reset session")) {
+                confirm(t("Reset sesi slot ini?", "Reset this slot session?"),
+                    t("Login dan data situs slot ini dihapus dari perangkat. Kamu harus login ulang di slot ini.",
+                        "This slot login and site data will be removed. You will need to log in again in this slot.")) {
+                    webViews.remove(sl.optString("id"))?.destroy()
+                    if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+                        try { ProfileStore.getInstance().deleteProfile("slot_" + sl.optString("id")) } catch (e: Exception) { }
+                    }
+                    updateSlot(sl.optString("id")) {
+                        it.put("status", t("Sesi direset, belum login", "Session reset, not logged in"))
+                        it.put("lastUrl", "")
+                    }
+                    showTab("akun")
+                }
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+        }
     }
 
     private fun editSlot(s: JSONObject) {
@@ -385,6 +529,13 @@ class MainActivity : Activity() {
             displayZoomControls = false
             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
             userAgentString = userAgentString.replace("; wv", "")
+        }
+        wv.setDownloadListener { url, _, _, mime, _ ->
+            val log = loadArr("download_log")
+            log.put(JSONObject().put("url", url).put("mime", mime ?: "").put("slot", s.optString("name")).put("time", now()))
+            saveArr("download_log", log); bumpStat("unduhan")
+            try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } catch (e: Exception) { }
+            toast(t("Unduhan dicatat di Log Unduhan Setelan", "Download recorded in Settings download log"))
         }
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(wv, true)
@@ -468,6 +619,21 @@ class MainActivity : Activity() {
                 LinearLayout.LayoutParams(0, -2, 1f))
             bar.addView(btn(t("Muat ulang", "Reload")) { wv.reload() })
             col.addView(bar, LinearLayout.LayoutParams(-1, -2))
+            val dockScroll = HorizontalScrollView(this).apply {
+                isHorizontalScrollBarEnabled = false; setBackgroundColor(cardBg)
+            }
+            val dock = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; setPadding(dp(10), dp(4), dp(10), dp(8))
+            }
+            val all = slots()
+            for (i in 0 until all.length()) {
+                val sl = all.getJSONObject(i)
+                dock.addView(btn(sl.optString("name"), sl.optString("id") == s.optString("id")) {
+                    if (sl.optString("id") != s.optString("id")) openSlot(sl)
+                }, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(8) })
+            }
+            dockScroll.addView(dock)
+            col.addView(dockScroll, LinearLayout.LayoutParams(-1, -2))
             col.addView(wv, LinearLayout.LayoutParams(-1, 0, 1f))
             content.addView(col, FrameLayout.LayoutParams(-1, -1))
             if (wv.url == null) wv.loadUrl(s.optString("lastUrl").ifBlank { "https://muse.ai" })
@@ -553,7 +719,29 @@ class MainActivity : Activity() {
             c.addView(cb)
         }
         val msgE = input(t("Tulis pesan broadcast", "Write the broadcast message"), true)
-        col.addView(msgE, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+        val tpl = loadArr("bc_templates")
+        if (tpl.length() > 0) {
+            val chipScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+            val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            for (i in 0 until tpl.length()) {
+                val tp = tpl.getJSONObject(i)
+                chips.addView(btn(tp.optString("title")) { msgE.setText(tp.optString("body")) },
+                    LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(8) })
+            }
+            chipScroll.addView(chips)
+            col.addView(chipScroll, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        }
+        col.addView(msgE, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        col.addView(btn(t("Simpan pesan ini sebagai template", "Save this message as template")) {
+            val body = msgE.text.toString().trim()
+            if (body.isBlank()) { toast(t("Pesan masih kosong", "Message is empty")); return@btn }
+            promptText(t("Nama template", "Template name"), t("Contoh: Laporan pagi", "Example: Morning report")) { title ->
+                if (title.isBlank()) return@promptText
+                val a = loadArr("bc_templates")
+                a.put(JSONObject().put("id", newId()).put("title", title).put("body", body))
+                saveArr("bc_templates", a); showTab("broadcast")
+            }
+        }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
         val delayE = input(t("Jeda antar akun dalam detik, contoh 5", "Delay between accounts in seconds, e.g. 5"), false, setting("bc_delay", "5"))
         delayE.inputType = InputType.TYPE_CLASS_NUMBER
         col.addView(delayE, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
@@ -807,11 +995,19 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(8) })
         seg.addView(btn(t("Daftar Skill", "Skills"), stokMode == "skill") { stokMode = "skill"; showTab("stok") },
             LinearLayout.LayoutParams(0, -2, 1f))
+        val searchE = input(t("Cari judul, tag, atau isi", "Search title, tag, or body"), false, stokQuery)
+        col.addView(searchE, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        col.addView(btn(t("Cari", "Search")) { stokQuery = searchE.text.toString().trim(); showTab("stok") },
+            LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+        fun match(o: JSONObject): Boolean = stokQuery.isBlank() ||
+            (o.optString("title") + " " + o.optString("tag") + " " + o.optString("owner") + " " + o.optString("body"))
+                .contains(stokQuery, true)
         if (stokMode == "konten") {
             val arr = contents()
             if (arr.length() == 0) card(col).addView(tv(t("Stok konten masih kosong.", "Content stock is empty."), 14f, muted))
             for (i in 0 until arr.length()) {
                 val item = arr.getJSONObject(i)
+                if (!match(item)) continue
                 val c = card(col)
                 c.addView(tv(item.optString("title"), 16f, ink, true))
                 if (item.optString("tag").isNotBlank()) c.addView(tv("#" + item.optString("tag"), 12f, moss))
@@ -837,6 +1033,7 @@ class MainActivity : Activity() {
             if (arr.length() == 0) card(col).addView(tv(t("Daftar skill masih kosong.", "No skills yet."), 14f, muted))
             for (i in 0 until arr.length()) {
                 val item = arr.getJSONObject(i)
+                if (!match(item)) continue
                 val c = card(col)
                 c.addView(tv(item.optString("title"), 16f, ink, true))
                 c.addView(tv(t("Pemilik slot: ", "Owner slot: ") + item.optString("owner", "-"), 12f, moss))
@@ -992,8 +1189,66 @@ class MainActivity : Activity() {
             r.addView(tv(value.toString(), 14f, ink, true))
         }
 
+        val cTema = card(col)
+        cTema.addView(tv(t("Tampilan, wallpaper, dan tema", "Appearance, wallpaper, and theme"), 15f, ink, true))
+        val temaRow = row(cTema).apply { setPadding(0, dp(8), 0, 0) }
+        for ((key, label) in listOf("kertas" to t("Kertas", "Paper"), "gelap" to t("Gelap", "Dark"), "moss" to "Moss")) {
+            temaRow.addView(btn(label, setting("theme", "kertas") == key) {
+                setSetting("theme", key); recreate()
+            }, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(8) })
+        }
+        val notif = Switch(this).apply {
+            text = t("Notifikasi pesan akun", "Account message notifications")
+            textSize = 14f; setTextColor(ink)
+            isChecked = setting("notif", "0") == "1"
+            setOnCheckedChangeListener { _, v ->
+                setSetting("notif", if (v) "1" else "0")
+                if (v && android.os.Build.VERSION.SDK_INT >= 33)
+                    requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 51)
+            }
+        }
+        cTema.addView(notif.apply { setPadding(0, dp(12), 0, 0) })
+        val pinRow = row(cTema).apply { setPadding(0, dp(10), 0, 0) }
+        pinRow.addView(btn(if (setting("pin").isBlank()) t("Pasang kunci PIN", "Set PIN lock") else t("Ganti atau hapus PIN", "Change or remove PIN")) {
+            promptText(t("PIN baru, kosongkan untuk menghapus", "New PIN, leave empty to remove"), "PIN") { v ->
+                setSetting("pin", v.filter { it.isDigit() })
+                toast(if (v.isBlank()) t("PIN dihapus", "PIN removed") else t("PIN dipasang", "PIN set"))
+                showTab("setelan")
+            }
+        }, LinearLayout.LayoutParams(-1, -2))
+
+        val cInfo = card(col)
+        cInfo.addView(tv(t("Pusat pemberitahuan", "Announcement center"), 15f, ink, true))
+        cInfo.addView(tv(t(
+            "MuseKu 1.0.1: bar atas tidak lagi menembus status bar, logo baru, halaman Monitor dan Sesi, dock ganti slot, tema, diagnostik, log unduhan, template broadcast, pencarian stok, dan kunci PIN. Tips: buka tiap slot sekali supaya tabnya hangat sebelum broadcast.",
+            "MuseKu 1.0.1: top bar no longer overlaps the status bar, new logo, Monitor and Sessions pages, slot dock, themes, diagnostics, download log, broadcast templates, library search, and PIN lock. Tip: open each slot once so tabs are warm before broadcasting."), 13f, muted)
+            .apply { setPadding(0, dp(6), 0, dp(10)) })
+        val infoRow = row(cInfo)
+        infoRow.addView(btn(t("Salin diagnostik aman", "Copy safe diagnostics")) {
+            val diag = "MuseKu diagnostik aman\nVersi: 1.0.1\nSlot: " + slots().length() +
+                "\nTab hangat: " + webViews.count { it.value.url != null } +
+                "\nMulti profile: " + WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) +
+                "\nProxy global terpasang: " + setting("proxy_global").isNotBlank() +
+                "\nBahasa: " + lang() + "\nTema: " + setting("theme", "kertas")
+            copyText(diag)
+        }, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(8) })
+        infoRow.addView(btn(t("Log unduhan", "Download log")) {
+            val log = loadArr("download_log")
+            val sb = StringBuilder()
+            if (log.length() == 0) sb.append(t("Belum ada unduhan tercatat.", "No downloads recorded yet."))
+            for (i in log.length() - 1 downTo maxOf(0, log.length() - 20)) {
+                val d = log.getJSONObject(i)
+                sb.append(fmtTime(d.optLong("time"))).append(" - ").append(d.optString("slot"))
+                    .append("\n").append(d.optString("url")).append("\n\n")
+            }
+            AlertDialog.Builder(this).setTitle(t("Log unduhan", "Download log"))
+                .setMessage(sb.toString()).setPositiveButton("OK", null).show()
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+
         val c4 = card(col)
-        c4.addView(tv("MuseKu 1.0.0", 15f, ink, true))
+        val verHead = row(c4)
+        verHead.addView(logoView(40))
+        verHead.addView(tv("MuseKu 1.0.1", 15f, ink, true))
         c4.addView(tv(t(
             "Aplikasi pihak ketiga buatan sendiri, bukan aplikasi resmi Meta. Akun Muse disiapkan dan login oleh pengguna sendiri.",
             "Independent third party app, not an official Meta app. Muse accounts are prepared and logged in by the user."), 13f, muted)
@@ -1034,16 +1289,16 @@ class MainActivity : Activity() {
                 conn.setRequestProperty("User-Agent", "MuseKu")
                 conn.connectTimeout = 10000; conn.readTimeout = 10000
                 if (conn.responseCode == 404) {
-                    msg = t("Belum ada rilis update di GitHub. Versi kamu 1.0.0 adalah versi terbaru yang terpasang.",
-                        "No update release on GitHub yet. Your 1.0.0 is the installed version.")
+                    msg = t("Belum ada rilis update di GitHub. Versi kamu 1.0.1 adalah versi terbaru yang terpasang.",
+                        "No update release on GitHub yet. Your 1.0.1 is the installed version.")
                 } else {
                     val o = JSONObject(conn.inputStream.bufferedReader().readText())
                     val tag = o.optString("tag_name").removePrefix("v")
                     val assets = o.optJSONArray("assets")
                     if (assets != null && assets.length() > 0)
                         url = assets.getJSONObject(0).optString("browser_download_url")
-                    msg = if (tag == "1.0.0" || tag.isBlank())
-                        t("Kamu sudah memakai versi terbaru 1.0.0.", "You are already on the latest 1.0.0.")
+                    msg = if (tag == "1.0.1" || tag.isBlank())
+                        t("Kamu sudah memakai versi terbaru 1.0.1.", "You are already on the latest 1.0.1.")
                     else t("Update tersedia: versi ", "Update available: version ") + tag +
                         t(". Unduh APK lalu instal menimpa versi lama, data slot tetap.",
                             ". Download the APK and install over the old version, slot data stays.")

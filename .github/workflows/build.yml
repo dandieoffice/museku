@@ -39,14 +39,14 @@ jobs:
       - name: Salin APK
         run: |
           mkdir -p out
-          cp app/build/outputs/apk/release/*.apk out/MuseKu-v1.0.0.apk
+          cp app/build/outputs/apk/release/*.apk out/MuseKu-v1.0.1.apk
           ls -lh out
       - uses: actions/upload-artifact@v4
         with:
-          name: MuseKu-v1.0.0
-          path: out/MuseKu-v1.0.0.apk
+          name: MuseKu-v1.0.1
+          path: out/MuseKu-v1.0.1.apk
       - name: Lampirkan ke release
         if: github.event_name == 'release'
         uses: softprops/action-gh-release@v2
         with:
-          files: out/MuseKu-v1.0.0.apk
+          files: out/MuseKu-v1.0.1.apk
